@@ -27,10 +27,14 @@ const read = (layers: Layer[], parent: string | null = null): object[] => layers
 });
 const revsIn = (layers: Layer[], parent: string | null = null): [string, string[]][] => layers.flatMap((layer, i) => [[layer.id, revOf(layer, { in: parent, after: layers[i - 1]?.id ?? null })], ...revsIn(layer.children, layer.id)]);
 const readAll = (doc: Design) => ({ ...doc, boards: read(doc.boards) });
+function placeOf(doc: Design, id: string): Place {
+  const { parent, siblings, index } = locate(doc, id);
+  return { in: parent?.id ?? null, after: siblings[index - 1]?.id ?? null };
+}
 /** One layer, with its place, which its rev is for too. */
 function readOne(doc: Design, id: string) {
   const { parent, siblings, index } = locate(doc, id);
-  return { in: parent?.id ?? null, after: siblings[index - 1]?.id ?? null, ...read(siblings, parent?.id ?? null)[index] };
+  return { ...placeOf(doc, id), ...read(siblings, parent?.id ?? null)[index] };
 }
 
 const summary = (doc: unknown) => JSON.stringify(doc, (k, v) => k === "assets" ? Object.keys(v) : v);
@@ -61,7 +65,7 @@ export class DesignAssistant extends Assistant {
       tools: [
         ...(desk.write ? [tool({
           name: "edit_design",
-          description: 'Apply ordered actions. Send the rev of each layer you set, style, convert or move: where somebody changed one since you read it, or moved one that you move, nothing is done, and the refusal has what it is now. Use {type:"artboard",name,width,height,jsx} for a new screen, {type:"append",id,jsx} inside an existing container, {type:"duplicate",ids:[...]} for variants, whose links to and instances of each other follow the copies, {type:"style",id,style} to patch CSS, {type:"set",id,fields:{text}} to change words, {type:"convert",id,kind:"input"} to turn text into an input, {type:"move",id,parent,index} to move. Returns inserted IDs, and the new revs of the layers it changed or wrote. ' + syntax,
+          description: 'Apply ordered actions. Send the rev of each layer you set, style, convert or move: where somebody changed one since you read it, or moved one that you move, nothing is done, and the refusal has what it is now. Use {type:"artboard",name,width,height,jsx} for a new screen, {type:"append",id,jsx} inside an existing container, {type:"duplicate",ids:[...]} for variants, whose links to and instances of each other follow the copies, {type:"style",id,style} to patch CSS, {type:"set",id,fields:{text}} to change words, {type:"convert",id,kind:"input"} to turn text into an input, {type:"move",id,parent,index} to move. Returns inserted IDs, the new places of the layers that have another one now, also because of a layer beside them, and the new revs of all of these and of those it changed or wrote. A rev has two halves, of the layer and of its place: where one is empty, keep the one you have. ' + syntax,
           inputSchema: { type: "object", properties: { actions: { type: "array", items: { type: "object" } }, revs: { type: "object", additionalProperties: { type: "string" }, description: "The rev of each layer it changes, by the layer's id, as you got it with the layer or from edit_design. None for a layer the same call makes." } }, required: ["actions"], additionalProperties: false },
           act: async ({ actions, revs }: { actions: Action[]; revs?: unknown }) => {
             const write = here().write;
@@ -115,7 +119,16 @@ export class DesignAssistant extends Assistant {
             }
             const { inserted, ...answer } = await write(ops, revision, uid());
             own = { doc: next, revision: answer.revision };
-            return { said: "Updated the design", answer: { inserted, revs: Object.fromEntries(revsIn(next.boards).flatMap(([id, now]) => {
+            const made = revsIn(next.boards);
+            /** Of the layers that have another place now: also those beside one it moved or put in. With the place it has that half of their revs. */
+            const places: Record<string, Place> = {};
+            for (const [id, now] of made) {
+              const was = there.get(id);
+              if (!was || was[1] === now[1]) continue;
+              places[id] = placeOf(next, id);
+              know(id, 1);
+            }
+            return { said: "Updated the design", answer: { inserted, places, revs: Object.fromEntries(made.flatMap(([id, now]) => {
               const has = known.get(id);
               // A half it doesn't have stays what it named: a change of words says nothing of where the layer is.
               return has ? [[id, now.map((mark, half) => has.has(half as 0 | 1) ? mark : named.get(id)?.[half] ?? "").join(".")]] : [];
