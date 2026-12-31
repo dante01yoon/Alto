@@ -160,6 +160,9 @@ async function load(src: Source) {
   current = Object.assign(holder, { registry });
   title = registry.name;
   if (changed) pinsController.forget();
+  // What it doesn't take isn't left on: its button is off or gone.
+  if (!registry.pins) pinsController.showPanel(false);
+  if (!registry.feedback) pinsController.setCommenting(false);
   void alto.setTitle(registry.name).catch(() => {});
   say(registry.scenes.length ? "" : "This source has no scenes.");
   draw(true);

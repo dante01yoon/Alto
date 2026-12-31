@@ -104,10 +104,13 @@ export function createPinsController(deps: PinsControllerDeps) {
   }
 
   function setCommenting(on: boolean) {
-    if (!on && keepDraft()) return;
-    commenting = on && !!deps.getRegistry()?.feedback;
+    const taken = !!deps.getRegistry()?.feedback;
+    const kept = !(on && taken) && keepDraft();
+    // On a source that takes no comments, the words stay without the mode.
+    if (kept && taken) return;
+    commenting = on && taken;
     document.body.classList.toggle("commenting", commenting);
-    if (!commenting) closeDraft();
+    if (!commenting && !kept) closeDraft();
     deps.redraw();
   }
 
@@ -142,7 +145,8 @@ export function createPinsController(deps: PinsControllerDeps) {
 
   async function send(comment: string) {
     const registry = deps.getRegistry();
-    if (!pending || !registry?.feedback || !comment.trim() || sending) return;
+    if (!pending || !registry || !comment.trim() || sending) return;
+    if (!registry.feedback) return deps.say("This source takes no pins.");
     const spot = pending;
     // The words stay when another source opens, and its scenes can have the same names.
     if (spot.source !== deps.getSource()) return deps.say("This comment is about another source. Click its spot here first.");
