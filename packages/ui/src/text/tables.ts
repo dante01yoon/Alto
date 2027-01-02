@@ -156,9 +156,9 @@ function laid(was: Table, mine: Table, now: Table): { table: Table; apart: Table
 
 /**
  * How much two lines say the same, by their numbers in `a` and `b`. What no other line says tells most: all of the line, a
- * cell with words, the first a little more (a name, a heading), or half as much a number. Over 1, it is that line wherever
- * it stands. What others say too tells little, and an empty cell less. -1 for two that are two different ones. Each cell is
- * looked up once, as every line is compared with every other.
+ * cell with words, the first a little more (a name, a heading, which another line may mention in another column), or half
+ * as much a number. Over 1, it is that line wherever it stands. What others say too tells little, and an empty cell less.
+ * -1 for two that are two different ones. Each cell is looked up once, as every line is compared with every other.
  */
 function alikeIn(a: string[][], b: string[][]): (i: number, j: number) => number {
   const known = new Map([["", 0]]);
@@ -171,6 +171,19 @@ function alikeIn(a: string[][], b: string[][]): (i: number, j: number) => number
     });
   const [an, bn] = [numbered(a, many[0]), numbered(b, many[1])];
   const names = a.map((line) => line.findIndex((cell) => /\p{L}/u.test(cell)));
+  /** In how many lines each word stands in each column. */
+  const inColumn = (lines: string[][]) => {
+    const count = new Map<string, number>();
+    for (const line of lines) for (const [c, cell] of line.entries()) count.set(`${c} ${cell}`, (count.get(`${c} ${cell}`) ?? 0) + 1);
+    return count;
+  };
+  const columns = [inColumn(a), inColumn(b)];
+  // Where each line's name is its own: no other has it in that column, whatever one it is "Blocked by" says in another.
+  // Not where that column's heading changed: another column may stand there.
+  const own = a.map((line, i) => {
+    const c = names[i]!;
+    return a[0]![c] === b[0]?.[c] && columns.every((count) => count.get(`${c} ${line[c]}`) === 1) ? c : -1;
+  });
   const left = new Int32Array(known.size);
   return (i, j) => {
     const [x, y] = [an[i]!, bn[j]!];
@@ -180,6 +193,7 @@ function alikeIn(a: string[][], b: string[][]): (i: number, j: number) => number
       if (left[n]! <= 0) continue;
       left[n]!--;
       if (!n) empty++;
+      else if (c === own[i] && b[j]![c] === a[i]![c]) words += 1.1;
       else if (many[0][n]! > 1 || many[1][n]! > 1) words += 0.15;
       else words += c === a[i]!.length ? c + 1 : c === names[i] ? 1.1 : /\p{L}/u.test(a[i]![c]!) ? 1 : 0.5;
     }
